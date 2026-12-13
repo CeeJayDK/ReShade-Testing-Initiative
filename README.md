@@ -221,7 +221,7 @@ tagged version.
 ## Staying in sync with ReShade
 
 `RESHADE_VERSION` pins the exact upstream tag these tools are built against
-(currently ReShade 6.8.0), and every tool in both build scripts is built against
+(currently ReShade 6.9.0, as a commit until crosire tags it), and every tool in both build scripts is built against
 it. A daily scheduled workflow checks
 [crosire/reshade](https://github.com/crosire/reshade)'s tags directly via
 git (no REST API, no rate limits) for the newest clean `vMAJOR.MINOR.REVISION`

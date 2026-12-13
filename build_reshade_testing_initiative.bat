@@ -6,7 +6,7 @@ REM Builds the tools from crosire/reshade's own compiler source, pinned to the
 REM tag in RESHADE_VERSION:
 REM
 REM   reshadefx_cli_fixed.exe  crosire's tools\fxc.cpp with tools\fxc-fix.py applied
-REM                            (six fixes and --all-entry-points, see
+REM                            (the runtime's macros, entry point listing and --all-entry-points, see
 REM                            docs\upstream\reshade-fxc.md), --dxbc via the real
 REM                            D3DCompiler. Upstream fxc.cpp lags the runtime's
 REM                            compiler setup, so it is not built.

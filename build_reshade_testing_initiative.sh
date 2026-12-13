@@ -5,7 +5,7 @@
 # tag in RESHADE_VERSION:
 #
 #   reshadefx_cli_fixed  crosire's tools/fxc.cpp with tools/fxc-fix.py applied
-#                        (six fixes and --all-entry-points, see
+#                        (the runtime's macros, entry point listing and --all-entry-points, see
 #                        docs/upstream/reshade-fxc.md) and a working --dxbc on
 #                        top of vkd3d-shader. Upstream fxc.cpp lags the runtime's
 #                        compiler setup, so it is not built.

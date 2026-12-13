@@ -5,7 +5,7 @@ to be trustworthy, plus DX11 instruction statistics.
 
 crosire's `source/effect_codegen_dxbc.cpp` calls `D3DCompile()`, so upstream's
 `--dxbc` exists only on Windows and only with Microsoft's redistributable.
-`effect_codegen_dxbc_vkd3d.cpp` provides the same `create_codegen_dxbc()` symbol
+`effect_codegen_dxbc_vkd3d.cpp` provides the same `parser::set_codegen_dxbc()` symbol
 on top of vkd3d-shader, which compiles HLSL to DXBC natively. Drop it in place of
 the original and `--dxbc` works.
 
@@ -179,7 +179,8 @@ cost, feed the SPIR-V that `fxstat --spirv --dump` writes to `rga -s vk-offline`
 
 ## The fxc.cpp fixes
 
-`tools/fxc-fix.py` applies six fixes to crosire's `tools/fxc.cpp`; the
+`tools/fxc-fix.py` applied six fixes to crosire's 6.8 `tools/fxc.cpp`; ReShade 6.9
+made 2, 3 and 5 itself, and the script now applies the rest to 6.9; the
 accompanying `docs/upstream/reshade-fxc.md` covers the first four in detail. Summary:
 
 1. Missing backwards-compatibility macros (`tex2Doffset` and friends) — hard

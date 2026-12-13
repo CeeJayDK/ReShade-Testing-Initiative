@@ -29,7 +29,7 @@ fxstat/                       instruction statistics, as a library + CLI
 tools/                        shared build and analysis tooling
   build-vkd3d-shader.sh         builds libvkd3d-shader.a natively on Linux
   idl2h.py                      extracts the C parts of a Windows .idl
-  fxc-fix.py                    six fixes to crosire's tools/fxc.cpp, plus --all-entry-points
+  fxc-fix.py                    fixes to crosire's tools/fxc.cpp (6.9), plus --all-entry-points
   audit_paths.py                which code path each effect takes per API
   mingw-w64-toolchain.cmake     for cross-building fxstat for Windows
 
