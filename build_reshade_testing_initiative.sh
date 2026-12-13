@@ -29,7 +29,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-RESHADE_REF="$(tr -d '[:space:]' < "$SCRIPT_DIR/RESHADE_VERSION")"
+# RESHADE_VERSION: a tag ("v6.8.0"), or a tag and the commit to build before
+# crosire tags it ("v6.9.0 6090e31e..."): the version comes from the tag.
+read -r RESHADE_REF RESHADE_COMMIT _ < "$SCRIPT_DIR/RESHADE_VERSION" || true
+RESHADE_COMMIT="${RESHADE_COMMIT:-}"
 DEPS_DIR="${DEPS_DIR:-$SCRIPT_DIR/.deps}"
 
 OUT_DIR=""
@@ -76,11 +79,18 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 # --- reshade + SPIR-V headers, pinned ---------------------------------------
 
-R="$DEPS_DIR/reshade-$RESHADE_REF"
+R="$DEPS_DIR/reshade-${RESHADE_COMMIT:-$RESHADE_REF}"
 if [ ! -f "$R/source/effect_parser.hpp" ]; then
-	echo "Fetching reshade $RESHADE_REF ..."
+	echo "Fetching reshade $RESHADE_REF $RESHADE_COMMIT ..."
 	rm -rf "$R"
-	git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$RESHADE_REF" https://github.com/crosire/reshade.git "$R"
+	if [ -n "$RESHADE_COMMIT" ]; then
+		git init --quiet "$R"
+		git -C "$R" fetch --quiet --depth 1 https://github.com/crosire/reshade.git "$RESHADE_COMMIT"
+		git -c advice.detachedHead=false -C "$R" checkout --quiet FETCH_HEAD
+		git -C "$R" remote add origin https://github.com/crosire/reshade.git # for the submodule's relative URL
+	else
+		git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$RESHADE_REF" https://github.com/crosire/reshade.git "$R"
+	fi
 fi
 # Local patches to the reshade checkout (patches/*.patch), applied once.
 for P in "$SCRIPT_DIR"/patches/*.patch; do

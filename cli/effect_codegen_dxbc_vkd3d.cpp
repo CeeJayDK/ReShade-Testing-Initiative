@@ -4,7 +4,7 @@
  * crosire's source/effect_codegen_dxbc.cpp calls D3DCompile(), so the --dxbc
  * target of ReShadeFXC only exists on Windows. This is a drop-in replacement
  * built on vkd3d-shader, which compiles HLSL to DXBC natively on any platform:
- * it provides the same reshadefx::create_codegen_dxbc() symbol and subclasses
+ * it provides the same reshadefx::parser::set_codegen_dxbc() symbol and subclasses
  * the same codegen_hlsl, so it can simply be compiled in place of the original.
  *
  * Shader model mapping:
@@ -68,8 +68,8 @@ namespace
 class codegen_dxbc final : public codegen_hlsl
 {
 public:
-	codegen_dxbc(unsigned int shader_model, bool debug_info, bool uniforms_to_spec_constants, int /* optimization_level */) :
-		codegen_hlsl(shader_model, debug_info, uniforms_to_spec_constants)
+	codegen_dxbc(unsigned int shader_model, bool debug_info, int /* optimization_level */) :
+		codegen_hlsl(shader_model, debug_info, false) // D3D has no specialization constants (as upstream)
 	{
 	}
 
@@ -166,8 +166,9 @@ public:
 };
 
 #ifndef RESHADEFX_CODEGEN_DXBC_INLINE
-codegen *reshadefx::create_codegen_dxbc(unsigned int shader_model, bool debug_info, bool uniforms_to_spec_constants, int optimization_level)
+void reshadefx::parser::set_codegen_dxbc(unsigned int shader_model, bool debug_info, int optimization_level)
 {
-	return new codegen_dxbc(shader_model, debug_info, uniforms_to_spec_constants, optimization_level);
+	delete _codegen;
+	_codegen = new codegen_dxbc(shader_model, debug_info, optimization_level);
 }
 #endif

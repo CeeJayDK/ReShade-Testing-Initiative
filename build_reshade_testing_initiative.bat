@@ -36,8 +36,13 @@ REM Downloaded dependencies are cached in .\.deps (gitignored; override with
 REM DEPS_DIR). Delete it to force a clean fetch.
 
 set "SCRIPT_DIR=%~dp0"
-set /p RESHADE_REF=<"%SCRIPT_DIR%RESHADE_VERSION"
-for /f "tokens=* delims= " %%a in ("%RESHADE_REF%") do set "RESHADE_REF=%%a"
+REM RESHADE_VERSION: a tag ("v6.8.0"), or a tag and the commit to build before
+REM crosire tags it ("v6.9.0 6090e31e..."): the version comes from the tag.
+set "RESHADE_COMMIT="
+for /f "usebackq tokens=1,2" %%a in ("%SCRIPT_DIR%RESHADE_VERSION") do (
+	set "RESHADE_REF=%%a"
+	set "RESHADE_COMMIT=%%b"
+)
 if not defined DEPS_DIR set "DEPS_DIR=%SCRIPT_DIR%.deps"
 
 set "OUT_DIR="
@@ -99,10 +104,18 @@ mkdir "%WORK_DIR%\res"
 REM --- reshade + SPIR-V headers, pinned --------------------------------------
 
 set "R=%DEPS_DIR%\reshade-%RESHADE_REF%"
+if defined RESHADE_COMMIT set "R=%DEPS_DIR%\reshade-%RESHADE_COMMIT%"
 if not exist "%R%\source\effect_parser.hpp" (
-	echo Fetching reshade %RESHADE_REF% ...
+	echo Fetching reshade %RESHADE_REF% %RESHADE_COMMIT% ...
 	if exist "%R%" rmdir /s /q "%R%"
-	git -c advice.detachedHead=false clone --quiet --depth 1 --branch %RESHADE_REF% https://github.com/crosire/reshade.git "%R%" || exit /b 1
+	if defined RESHADE_COMMIT (
+		git init --quiet "%R%" || exit /b 1
+		git -C "%R%" fetch --quiet --depth 1 https://github.com/crosire/reshade.git %RESHADE_COMMIT% || exit /b 1
+		git -c advice.detachedHead=false -C "%R%" checkout --quiet FETCH_HEAD || exit /b 1
+		git -C "%R%" remote add origin https://github.com/crosire/reshade.git
+	) else (
+		git -c advice.detachedHead=false clone --quiet --depth 1 --branch %RESHADE_REF% https://github.com/crosire/reshade.git "%R%" || exit /b 1
+	)
 )
 REM Local patches to the reshade checkout (patches\*.patch), applied once, as in
 REM the Linux build. reshade-include-names.patch only acts off Windows;
