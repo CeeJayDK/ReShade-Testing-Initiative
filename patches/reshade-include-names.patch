@@ -1,14 +1,10 @@
 --- a/source/effect_preprocessor.cpp
 +++ b/source/effect_preprocessor.cpp
-@@ -9,11 +9,53 @@
- #include <cstdio> // fclose, fopen, fread, fseek
- #include <cassert>
+@@ -11,2 +11,3 @@
  #include <algorithm> // std::find_if
 +#include <cctype> // std::tolower
  
- #ifndef _WIN32
- 	// On Linux systems the native path encoding is UTF-8 already, so no conversion necessary
- 	#define u8path(p) path(p)
+@@ -16,2 +17,43 @@
  	#define u8string() string()
 +
 +// RTI: Windows file names ignore case and ReShade assumes Windows (OtisFX includes
@@ -52,11 +48,7 @@
 +	return std::filesystem::exists(out, ec);
 +}
  #endif
- 
- enum op_type
-@@ -729,7 +771,12 @@
- 		return;
- 	}
+@@ -786,3 +828,8 @@
  
 -	std::filesystem::path file_name = std::filesystem::u8path(_token.literal_as_string);
 +	std::string file_name_string = _token.literal_as_string;
@@ -66,11 +58,7 @@
 +#endif
 +	std::filesystem::path file_name = std::filesystem::u8path(file_name_string);
  	std::filesystem::path file_path = std::filesystem::u8path(_output_location.source);
- 	file_path.replace_filename(file_name);
- 
-@@ -738,6 +785,21 @@
- 		for (const std::filesystem::path &include_path : _include_paths)
- 			if (std::filesystem::exists(file_path = include_path / file_name, ec))
+@@ -795,2 +842,17 @@
  				break;
 +#ifndef _WIN32
 +	if (!std::filesystem::exists(file_path, ec))
@@ -87,6 +75,4 @@
 +				}
 +	}
 +#endif
- 
- 	const std::string file_path_string = file_path.u8string();
  
