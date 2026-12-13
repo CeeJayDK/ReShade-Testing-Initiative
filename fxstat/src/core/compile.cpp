@@ -19,7 +19,9 @@
 #include "effect_preprocessor.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <sstream>
@@ -53,14 +55,13 @@ std::vector<std::string> split_values(const std::string &value)
 }
 
 // Overwrite a spec constant's initializer with the preset value, the way
-// runtime.cpp does before calling finalize_code().
+// runtime.cpp fills them from the preset.
 //
 // `scalar_component` selects which component of a vector-valued preset entry
-// this spec constant carries. The SPIR-V back end flattens every uniform into
-// one scalar spec constant per component (each with its own SpecId) and records
-// the component index in `offset`; the HLSL-derived back ends keep the uniform
-// whole. Pass -1 for the whole-uniform case.
-void apply_preset_value(reshadefx::uniform &sc, const std::string &raw, int scalar_component)
+// this spec constant carries (ReShade 6.8's SPIR-V back end had one scalar
+// spec constant per component). Since 6.9 every back end keeps the uniform
+// whole: pass -1.
+void apply_preset_value(reshadefx::effect::uniform &sc, const std::string &raw, int scalar_component)
 {
 	const std::vector<std::string> parts = split_values(raw);
 
@@ -102,7 +103,7 @@ void apply_preset_value(reshadefx::uniform &sc, const std::string &raw, int scal
 		assign(i, parts[i]);
 }
 
-std::string format_uniform_value(const reshadefx::uniform &u)
+std::string format_uniform_value(const reshadefx::effect::uniform &u)
 {
 	std::string result;
 	for (unsigned int i = 0; i < u.type.components(); ++i)
@@ -187,24 +188,71 @@ void setup_preprocessor(reshadefx::preprocessor &pp, const fxstat::compile_optio
 		"#define tex2Dgather3 tex2DgatherA\n");
 }
 
-reshadefx::codegen *make_codegen(const fxstat::compile_options &o)
+void set_codegen(reshadefx::parser &parser, const fxstat::compile_options &o)
 {
 	switch (o.target)
 	{
 	case fxstat::backend::spirv:
-		return reshadefx::create_codegen_spirv(true, false, o.performance_mode, false, false);
-	case fxstat::backend::hlsl:
-		return reshadefx::create_codegen_hlsl(o.shader_model, false, o.performance_mode);
+		parser.set_codegen_spirv(true, false, o.performance_mode, false, false);
+		break;
 	case fxstat::backend::glsl:
-		return reshadefx::create_codegen_glsl(true, false, o.performance_mode, false, false);
+		parser.set_codegen_glsl(true, false, o.performance_mode, false, false);
+		break;
+	case fxstat::backend::hlsl:
 	case fxstat::backend::dxbc:
 		// The DXBC back ends are codegen_hlsl plus a call to a compiler. Use the
 		// plain HLSL codegen and do the compile step ourselves, so the compiler
 		// is a runtime choice and no two subclasses of codegen_hlsl end up in
 		// the same binary.
-		return reshadefx::create_codegen_hlsl(o.shader_model, false, o.performance_mode);
+		parser.set_codegen_hlsl(o.shader_model, false, o.performance_mode);
+		break;
 	}
-	return nullptr;
+}
+
+// ReShade 6.9's HLSL and GLSL back ends write each spec constant component as
+// a SPEC_CONSTANT_<SpecId> macro with the effect's default, which a definition
+// placed before it overrides (as the OpenGL runtime does). The definitions for
+// the preset's values; GLSL takes the 32-bit pattern, HLSL a typed literal.
+std::string spec_constant_defines(const std::vector<reshadefx::effect::uniform> &spec_constants, bool glsl, unsigned int shader_model)
+{
+	std::string defines;
+	uint32_t id = 0;
+	for (const reshadefx::effect::uniform &sc : spec_constants)
+		for (unsigned int c = 0; c < sc.type.components(); ++c, ++id)
+		{
+			char value[64];
+			const reshadefx::constant &v = sc.initializer_value;
+			if (glsl)
+				std::snprintf(value, sizeof(value), "%uu", v.as_uint[c]);
+			else if (sc.type.is_boolean())
+				std::snprintf(value, sizeof(value), "%s", v.as_uint[c] ? "true" : "false");
+			else if (sc.type.is_floating_point())
+			{
+				std::snprintf(value, sizeof(value), "%.9g", v.as_float[c]);
+				if (!std::strpbrk(value, ".einf"))
+					std::strcat(value, ".0");
+			}
+			else if (sc.type.is_signed())
+				std::snprintf(value, sizeof(value), "%d", v.as_int[c]);
+			else
+				std::snprintf(value, sizeof(value), shader_model >= 40 ? "%uu" : "%u", v.as_uint[c]);
+			defines += "#define SPEC_CONSTANT_" + std::to_string(id) + ' ' + value + '\n';
+		}
+	return defines;
+}
+
+// GLSL needs #version first, so the definitions go after that line.
+std::string with_defines(const std::string &code, const std::string &defines)
+{
+	if (defines.empty())
+		return code;
+	if (code.compare(0, 8, "#version") == 0)
+	{
+		const size_t eol = code.find('\n');
+		if (eol != std::string::npos)
+			return code.substr(0, eol + 1) + defines + code.substr(eol + 1);
+	}
+	return defines + code;
 }
 
 // Shared tail: everything after the source has been preprocessed.
@@ -217,20 +265,14 @@ fxstat::compile_result compile_preprocessed(reshadefx::preprocessor &pp,
 	result.optimizer_version = fxstat::optimizer_version();
 	result.warnings = pp.errors();
 
-	std::unique_ptr<reshadefx::codegen> codegen(make_codegen(o));
-	if (!codegen)
-	{
-		result.errors = "error: this build has no DXBC back end. Build libvkd3d-shader.a "
-		                "with build-vkd3d-shader.sh and re-run cmake with -DVKD3D_BUILD=<dir>.\n";
-		return result;
-	}
-
 	reshadefx::parser parser;
-	if (!parser.parse(pp.output(), codegen.get()))
+	set_codegen(parser, o);
+	if (!parser.parse(pp.output()))
 	{
 		result.errors = parser.errors();
 		return result;
 	}
+	const std::unique_ptr<reshadefx::codegen> codegen(parser.output_release());
 	if (!parser.errors().empty())
 		result.warnings += parser.errors();
 
@@ -238,26 +280,25 @@ fxstat::compile_result compile_preprocessed(reshadefx::preprocessor &pp,
 	// finalize_code(). Statistics in performance mode are a property of the
 	// preset, not of the effect.
 	std::vector<uint32_t> spec_constant_values; // indexed by SpecId
+	std::string spec_defines; // HLSL / GLSL: the same values as macro definitions
 	if (o.performance_mode)
 	{
-		const bool flattened = (o.target == fxstat::backend::spirv);
-
-		for (reshadefx::uniform &sc : codegen->module().spec_constants)
+		std::vector<reshadefx::effect::uniform> spec_constants = codegen->module().spec_constants;
+		for (reshadefx::effect::uniform &sc : spec_constants)
 		{
 			if (const auto it = o.preset.find(sc.name); it != o.preset.end())
-				apply_preset_value(sc, it->second, flattened ? static_cast<int>(sc.offset) : -1);
+				apply_preset_value(sc, it->second, -1);
 
-			spec_constant_values.push_back(sc.initializer_value.as_uint[0]);
+			for (unsigned int c = 0; c < sc.type.components(); ++c)
+				spec_constant_values.push_back(sc.initializer_value.as_uint[c]);
 
-			std::string label = sc.name;
-			if (flattened && sc.type.components() == 1 && !result.uniform_values.empty() &&
-				result.uniform_values.back().first.compare(0, label.size(), label) == 0)
-				label += '[' + std::to_string(sc.offset) + ']';
-			result.uniform_values.emplace_back(label, format_uniform_value(sc));
+			result.uniform_values.emplace_back(sc.name, format_uniform_value(sc));
 		}
+		if (o.target != fxstat::backend::spirv)
+			spec_defines = spec_constant_defines(spec_constants, o.target == fxstat::backend::glsl, o.shader_model);
 	}
 
-	const std::string generated = codegen->finalize_code();
+	const std::string generated = with_defines(codegen->finalize_code(), spec_defines);
 	if (o.keep_generated_code)
 		result.generated_code = generated;
 
@@ -286,7 +327,7 @@ fxstat::compile_result compile_preprocessed(reshadefx::preprocessor &pp,
 			profile[5] = static_cast<char>('0' + (o.shader_model % 10));
 
 			const fxstat::dxbc_compile_result dxbc_out = fxstat::compile_hlsl_to_dxbc(
-				binary, ep.first, profile, o.dxbc, o.optimization_level);
+				with_defines(binary, spec_defines), ep.first, profile, o.dxbc, o.optimization_level);
 
 			if (result.dxbc_compiler_used.empty())
 				result.dxbc_compiler_used = dxbc_out.compiler_id;

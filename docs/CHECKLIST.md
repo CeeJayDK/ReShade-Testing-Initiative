@@ -55,8 +55,9 @@ when you get there; if there is none, file under Wine with a vkd3d component.
 
 ## 4. Report the ReShade upstream bugs
 
-`docs/upstream/reshade-fxc.md` and `tools/fxc-fix.py`. Six fixes to
-`tools/fxc.cpp`, applies cleanly to v6.8.0 and master.
+`docs/upstream/reshade-fxc.md` and `tools/fxc-fix.py`. ReShade 6.9 fixed
+three of the fixes (`--invert-y`, `--spirv` without `-E`, `-Fc`); the script now
+applies the rest to 6.9's `tools/fxc.cpp`.
 
 - [ ] Decide whether to file as one issue or a merge request
 - [ ] Mention the seventh, separate one: `source/effect_preprocessor.cpp` calls

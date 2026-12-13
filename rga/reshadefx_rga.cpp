@@ -687,11 +687,9 @@ int main(int argc, char *argv[])
 			return 1;
 		}
 
-		std::unique_ptr<reshadefx::codegen> scan_backend(
-			reshadefx::create_codegen_spirv(false, false, false, false));
-
 		reshadefx::parser scan_parser;
-		if (!scan_parser.parse(scan_pp.output(), scan_backend.get()))
+		scan_parser.set_codegen_spirv(false, false, false, false);
+		if (!scan_parser.parse(scan_pp.output()))
 		{
 			if (json_output)
 				std::cout << "{\"file\":\"" << json_escape(source_file) << "\",\"success\":false,"
@@ -700,6 +698,7 @@ int main(int argc, char *argv[])
 				std::cout << scan_pp.errors() << scan_parser.errors() << std::endl;
 			return 1;
 		}
+		const std::unique_ptr<reshadefx::codegen> scan_backend(scan_parser.output_release());
 
 		std::ofstream settings_out(settings_save_path, std::ios::trunc);
 		if (!settings_out)
@@ -713,7 +712,7 @@ int main(int argc, char *argv[])
 		}
 
 		settings_out << "[" << effect_filename << "]\n";
-		for (const reshadefx::uniform &u : scan_backend->module().uniforms)
+		for (const reshadefx::effect::uniform &u : scan_backend->module().uniforms)
 		{
 			if (!u.has_initializer_value)
 				continue; // nothing to write without an authored default
@@ -765,11 +764,9 @@ int main(int argc, char *argv[])
 
 	// Vulkan semantics unless OpenGL was asked for: it is what ReShade generates
 	// on Vulkan, what fxstat counts, and what RGA's Vulkan compiler expects.
-	std::unique_ptr<reshadefx::codegen> backend(
-		reshadefx::create_codegen_spirv(renderer_id != 0x10000, false, performance_mode, false));
-
 	reshadefx::parser parser;
-	if (!parser.parse(pp.output(), backend.get()))
+	parser.set_codegen_spirv(renderer_id != 0x10000, false, performance_mode, false);
+	if (!parser.parse(pp.output()))
 	{
 		if (json_output)
 			std::cout << "{\"file\":\"" << json_escape(source_file) << "\",\"success\":false,"
@@ -779,24 +776,27 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
+	const std::unique_ptr<reshadefx::codegen> backend(parser.output_release());
+
 	// Specialization constant values from --load-settings, indexed by SpecId.
-	// The SPIR-V back end emits one scalar specialization constant per uniform
-	// component, in order, and records the component index in `offset`.
+	// The SPIR-V back end (ReShade 6.9) keeps one entry per uniform and gives
+	// each of its components a SpecId, consecutively in declaration order.
 	std::vector<uint32_t> spec_constant_values;
 	if (load_settings_requested)
 	{
 		const std::map<std::string, std::vector<std::string>> settings = parse_settings_file(settings_load_path, effect_filename);
 		std::set<std::string> applied;
-		for (const reshadefx::uniform &sc : backend->module().spec_constants)
-		{
-			uint32_t value = sc.initializer_value.as_uint[0];
-			if (const auto it = settings.find(sc.name); it != settings.end() && sc.offset < it->second.size())
+		for (const reshadefx::effect::uniform &sc : backend->module().spec_constants)
+			for (unsigned int c = 0; c < sc.type.components(); ++c)
 			{
-				value = setting_value_bits(sc.type.base, it->second[sc.offset]);
-				applied.insert(sc.name);
+				uint32_t value = sc.initializer_value.as_uint[c];
+				if (const auto it = settings.find(sc.name); it != settings.end() && c < it->second.size())
+				{
+					value = setting_value_bits(sc.type.base, it->second[c]);
+					applied.insert(sc.name);
+				}
+				spec_constant_values.push_back(value);
 			}
-			spec_constant_values.push_back(value);
-		}
 		// A real ReShade preset also carries keys that are not uniforms of this
 		// build of the effect (preprocessor definitions, uniforms inside an #if
 		// that is off), so this is a note, not an error.

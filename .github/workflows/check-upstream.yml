@@ -39,9 +39,15 @@ jobs:
       - name: Compare to currently tracked version
         id: compare
         run: |
-          CURRENT="$(cat RESHADE_VERSION 2>/dev/null | tr -d '[:space:]')"
+          # RESHADE_VERSION may pin a commit after the tag ("v6.9.0 <sha>",
+          # before crosire tags a release): move only to a newer tag, or to
+          # the plain tag once the pinned version gets one.
+          CURRENT="$(cat RESHADE_VERSION 2>/dev/null | xargs)"
+          CUR_TAG="${CURRENT%% *}"
+          LATEST="${{ steps.upstream.outputs.tag }}"
           echo "Currently tracked: $CURRENT"
-          if [ "$CURRENT" != "${{ steps.upstream.outputs.tag }}" ]; then
+          NEWEST="$(printf '%s\n%s\n' "$CUR_TAG" "$LATEST" | sort -V | tail -1)"
+          if [ "$CURRENT" != "$LATEST" ] && [ "$NEWEST" = "$LATEST" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"

@@ -157,11 +157,11 @@ int main(int argc, char *argv[])
 				continue;
 			}
 
-			std::unique_ptr<reshadefx::codegen> codegen(
-				reshadefx::create_codegen_dxbc(sm, false, perf, 3));
-
+			// ReShade 6.9: the parser owns the back end; D3D has no specialization
+			// constants, so --spec-constants only changes __RESHADE_PERFORMANCE_MODE__.
 			reshadefx::parser parser;
-			if (!parser.parse(pp.output(), codegen.get()))
+			parser.set_codegen_dxbc(sm, false, 3);
+			if (!parser.parse(pp.output()))
 			{
 				r.failures.push_back("reshadefx: " + first_line(parser.errors()));
 				results[file] = r;
@@ -169,6 +169,7 @@ int main(int argc, char *argv[])
 				continue;
 			}
 
+			std::unique_ptr<reshadefx::codegen> codegen(parser.output_release());
 			codegen->finalize_code();
 
 			bool any_failed = false;
